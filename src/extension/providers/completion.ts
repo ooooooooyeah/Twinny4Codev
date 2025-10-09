@@ -903,20 +903,11 @@ export class CompletionProvider
       console.error("Failed to generate inline completion id", e)
     }
 
-    // Do not clear the streaming buffer until we've derived final state from the
-    // formatted completion. Clearing too early can make multiline detection and any
-    // subsequent logic read an empty buffer and produce inconsistent records.
+    this._completion = ""
     this._statusBar.text = "$(code)"
     this.lastCompletionText = formattedCompletion
     this._lastCompletionTimestamp = Date.now()
-    // Use the formatted completion (after stop-word removal / trimming) to decide
-    // whether the last completion was multiline — this is the value actually shown
-    // to the user and what downstream logic should observe.
-    this._lastCompletionMultiline = getLineBreakCount(formattedCompletion) > 1
-    // Preserve the raw streamed completion for recording, then clear the buffer.
-    // Clearing now avoids races where other code inspects this._completion after we've
-    // already derived the final state above.
-    this._completion = ""
+    this._lastCompletionMultiline = getLineBreakCount(this._completion) > 1
 
     return [
       new InlineCompletionItem(
