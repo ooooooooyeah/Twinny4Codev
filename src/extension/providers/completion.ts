@@ -916,7 +916,6 @@ export class CompletionProvider
     // Preserve the raw streamed completion for recording, then clear the buffer.
     // Clearing now avoids races where other code inspects this._completion after we've
     // already derived the final state above.
-    // 0.0.6
     this._completion = ""
 
     return [
