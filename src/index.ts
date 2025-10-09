@@ -388,27 +388,31 @@ export async function activate(context: ExtensionContext) {
               if (found) {
               // 已有记录，跳过
             } else {
-              // 未找到记录：再计算 accepted 并写入一次记录
-              // Normalize line endings and trim only the end to avoid platform differences (CRLF vs LF)
-              const normalizeForCompare = (s?: string) =>
-                (s || "").replace(/\r\n/g, "\n").replace(/\r/g, "").trimEnd()
-              const accepted =
-                !!(
-                  changes.text &&
-                  lastCompletion &&
-                  normalizeForCompare(changes.text) === normalizeForCompare(lastCompletion)
-                )
-              const userText = accepted ? undefined : changes.text || ""
-              if (typeof (completionProvider as any).recordCompletionInteraction === "function") {
-                ;(completionProvider as any).recordCompletionInteraction(accepted, userText, completionId)
-                // add to in-memory cache so subsequent quick events don't re-scan file
-                if (!recentCompletionIdsSet.has(completionId)) {
-                  recentCompletionIdsSet.add(completionId)
-                  recentCompletionIdsQueue.push(completionId)
-                  // enforce max size (evict oldest)
-                  if (recentCompletionIdsQueue.length > MAX_RECENT_COMPLETION_IDS) {
-                    const oldest = recentCompletionIdsQueue.shift()
-                    if (oldest) recentCompletionIdsSet.delete(oldest)
+              // 未找到记录：在写入之前，若 lastCompletion 在归一化并 trim 后为空，则跳过记录（避免写入空/无意义条目）
+              if (lastCompletion.trim() === "") {
+                // Nothing meaningful to record for this completion — skip writing.
+              } else {
+                // 计算 accepted 并写入一次记录
+                const normalizeForCompare = (s?: string) =>
+                  (s || "").replace(/\r\n/g, "\n").replace(/\r/g, "").trimEnd()
+                const accepted =
+                  !!(
+                    changes.text &&
+                    lastCompletion &&
+                    normalizeForCompare(changes.text) === normalizeForCompare(lastCompletion)
+                  )
+                const userText = accepted ? undefined : changes.text || ""
+                if (typeof (completionProvider as any).recordCompletionInteraction === "function") {
+                  ;(completionProvider as any).recordCompletionInteraction(accepted, userText, completionId)
+                  // add to in-memory cache so subsequent quick events don't re-scan file
+                  if (!recentCompletionIdsSet.has(completionId)) {
+                    recentCompletionIdsSet.add(completionId)
+                    recentCompletionIdsQueue.push(completionId)
+                    // enforce max size (evict oldest)
+                    if (recentCompletionIdsQueue.length > MAX_RECENT_COMPLETION_IDS) {
+                      const oldest = recentCompletionIdsQueue.shift()
+                      if (oldest) recentCompletionIdsSet.delete(oldest)
+                    }
                   }
                 }
               }

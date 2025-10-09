@@ -895,6 +895,22 @@ export class CompletionProvider
     this.lastCompletionText = formattedCompletion
     this._lastRawCompletion = this._completion
 
+    // 如果格式化后的补全在去除前后空白后为空字符串，则不记录（避免记录空或无意义的补全触发）。
+    if ((this.lastCompletionText || "").trim() === "") {
+      // 清理状态并返回，避免写入触发记录
+      this._completion = ""
+      this._statusBar.text = "$(code)"
+      this._lastCompletionTimestamp = Date.now()
+      this._lastCompletionMultiline = getLineBreakCount(this._completion) > 1
+
+      return [
+        new InlineCompletionItem(
+          formattedCompletion,
+          new Range(this._position, this._position)
+        )
+      ]
+    }
+
     try {
       // Generate a timestamp-based completionId with random suffix to avoid millisecond collisions.
       const completionId = `${Date.now()}-${Math.floor(Math.random() * 1000000)}`
