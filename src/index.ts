@@ -385,12 +385,19 @@ export async function activate(context: ExtensionContext) {
               found = true
             }
 
-            if (found) {
+              if (found) {
               // 已有记录，跳过
             } else {
               // 未找到记录：再计算 accepted 并写入一次记录
+              // Normalize line endings and trim only the end to avoid platform differences (CRLF vs LF)
+              const normalizeForCompare = (s?: string) =>
+                (s || "").replace(/\r\n/g, "\n").replace(/\r/g, "").trimEnd()
               const accepted =
-                !!(changes.text && lastCompletion && changes.text === lastCompletion)
+                !!(
+                  changes.text &&
+                  lastCompletion &&
+                  normalizeForCompare(changes.text) === normalizeForCompare(lastCompletion)
+                )
               const userText = accepted ? undefined : changes.text || ""
               if (typeof (completionProvider as any).recordCompletionInteraction === "function") {
                 ;(completionProvider as any).recordCompletionInteraction(accepted, userText, completionId)
@@ -410,8 +417,14 @@ export async function activate(context: ExtensionContext) {
             console.error("Failed to inspect/write completion interaction for completionId", e)
             // 保守写入，避免丢失数据：计算 accepted 并写入
             try {
+              const normalizeForCompare = (s?: string) =>
+                (s || "").replace(/\r\n/g, "\n").replace(/\r/g, "").trimEnd()
               const accepted =
-                !!(changes.text && lastCompletion && changes.text === lastCompletion)
+                !!(
+                  changes.text &&
+                  lastCompletion &&
+                  normalizeForCompare(changes.text) === normalizeForCompare(lastCompletion)
+                )
               const userText = accepted ? undefined : changes.text || ""
               if (typeof (completionProvider as any).recordCompletionInteraction === "function") {
                 ;(completionProvider as any).recordCompletionInteraction(accepted, userText, completionId)

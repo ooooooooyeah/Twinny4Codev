@@ -738,16 +738,21 @@ export class CompletionProvider
         console.error("Failed to ensure ~/.twinny directory exists", e)
       }
 
+      // Normalize line endings for persisted completion fields to avoid CR (\r)
+      // leaking into the JSONL file when running on Windows (CRLF).
+      const normalizeLineEndings = (s: string) =>
+        s.replace(/\r\n/g, "\n").replace(/\r/g, "")
+
       const entry = {
         // Use completionId as the primary identifier. Omit timestamp to reduce noise;
         // if a timestamp is required it can be derived from the file modification time or added later.
         completionId: completionId || undefined,
         accepted,
-        prefix: this._prefixSuffix?.prefix || "",
-        suffix: this._prefixSuffix?.suffix || "",
-        rawCompletion: this._lastRawCompletion || "",
-        formattedCompletion: this.lastCompletionText || "",
-        userText: userText || ""
+        prefix: normalizeLineEndings(this._prefixSuffix?.prefix || ""),
+        suffix: normalizeLineEndings(this._prefixSuffix?.suffix || ""),
+        rawCompletion: normalizeLineEndings(this._lastRawCompletion || ""),
+        formattedCompletion: normalizeLineEndings(this.lastCompletionText || ""),
+        userText: normalizeLineEndings(userText || "")
       }
 
       // Simplified merge strategy:
@@ -885,8 +890,11 @@ export class CompletionProvider
       cache.setCache(this._prefixSuffix, formattedCompletion)
 
     // 保存原始流式补全文本，供记录使用，并在展示时写入一次触发记录（accepted = false）。
-    // 这里为每次触发生成唯一 completionId 并将其写入文件，这样 index.ts 可以通过 id 精确更新记录。
+    // 为避免记录中的 formattedCompletion 与 rawCompletion 不一致（race/order），
+    // 在生成 completionId 和记录之前先设置 lastCompletionText 与 _lastRawCompletion。
+    this.lastCompletionText = formattedCompletion
     this._lastRawCompletion = this._completion
+
     try {
       // Generate a timestamp-based completionId with random suffix to avoid millisecond collisions.
       const completionId = `${Date.now()}-${Math.floor(Math.random() * 1000000)}`
@@ -905,7 +913,6 @@ export class CompletionProvider
 
     this._completion = ""
     this._statusBar.text = "$(code)"
-    this.lastCompletionText = formattedCompletion
     this._lastCompletionTimestamp = Date.now()
     this._lastCompletionMultiline = getLineBreakCount(this._completion) > 1
 
