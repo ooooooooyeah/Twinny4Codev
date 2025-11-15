@@ -32,6 +32,8 @@ import { useSymmetryConnection } from "./hooks/useSymmetryConnection"
 import { useTheme } from "./hooks/useTheme"
 import { useWorkspaceContext } from "./hooks/useWorkspaceContext"
 import { createCustomImageExtension } from "./image-extension"
+import { ReviewIssue } from "./tiptap-extensions/review-issue"
+import ReviewTooltip from "./review-tooltip"
 import MessageItem from "./message-item"
 import { ProviderSelect } from "./provider-select"
 import { Suggestions } from "./suggestions"
@@ -56,6 +58,56 @@ export const Chat = (props: ChatProps): JSX.Element => {
   const selection = useSelection()
   const { t } = useTranslation()
   const [isLoading, setIsLoading] = useState(false)
+
+  // tooltip state for inline review suggestions
+  const [tooltipVisible, setTooltipVisible] = useState(false)
+  const [tooltipTop, setTooltipTop] = useState(0)
+  const [tooltipLeft, setTooltipLeft] = useState(0)
+  const [tooltipMessage, setTooltipMessage] = useState<string | undefined>()
+  const [tooltipSuggestion, setTooltipSuggestion] = useState<string | undefined>()
+
+  useEffect(() => {
+    if (!editorRef.current || !editorRef.current.view) return
+    const view = editorRef.current.view
+
+    const clickHandler = (e: MouseEvent) => {
+      // get editor-relative position and resolve to doc pos
+      // posAtCoords expects page coordinates relative to viewport
+      // use event.clientX/clientY
+      // ensure editorRef still exists
+      try {
+        // @ts-ignore posAtCoords exists on view
+        const result = view.posAtCoords({ left: (e as MouseEvent).clientX, top: (e as MouseEvent).clientY })
+        if (!result || typeof result.pos !== "number") {
+          setTooltipVisible(false)
+          return
+        }
+        const pos = result.pos
+        const $pos = view.state.doc.resolve(pos)
+        const marks = $pos.marks()
+        const reviewMark = marks.find((m: any) => m.type && m.type.name === "reviewIssue")
+        if (!reviewMark) {
+          setTooltipVisible(false)
+          return
+        }
+        const attrs = reviewMark.attrs || {}
+        // position tooltip near clicked coordinates, offset a bit
+        const editorRect = view.dom.getBoundingClientRect()
+        setTooltipTop((e as MouseEvent).clientY - editorRect.top + 8)
+        setTooltipLeft((e as MouseEvent).clientX - editorRect.left + 8)
+        setTooltipMessage(attrs.message || "")
+        setTooltipSuggestion(attrs.suggestion || "")
+        setTooltipVisible(true)
+      } catch (err) {
+        setTooltipVisible(false)
+      }
+    }
+
+    view.dom.addEventListener("click", clickHandler)
+    return () => {
+      view.dom.removeEventListener("click", clickHandler)
+    }
+  }, [editorRef.current])
   const fileInputRef = useRef<HTMLInputElement>(null)
   const [messages, setMessages] = useState<ChatCompletionMessage[]>([])
   const [completion, setCompletion] = useState<ChatCompletionMessage | null>()
@@ -160,6 +212,58 @@ export const Chat = (props: ChatProps): JSX.Element => {
         setTimeout(() => {
           chatRef.current?.focus()
         }, 200)
+        break
+      }
+      case EVENT_NAME.twinnyManualReviewResult: {
+        // message.data expected: { raw?: string, error?: string }
+        if (!message.data) return
+        try {
+          const payload = typeof message.data.raw === "string" && message.data.raw.trim()
+            ? JSON.parse(message.data.raw)
+            : null
+          if (!payload || !Array.isArray(payload.issues)) return
+          // Convert issues to marks by applying reviewIssue marks at ranges.
+          // We expect issues items with start/end including line and character (1-based line, 0-based char)
+          const issues = payload.issues
+          issues.forEach((issue: any) => {
+            if (!issue.start || !issue.end) return
+            const startLine = Number(issue.start.line) - 1
+            const startChar = Number(issue.start.character)
+            const endLine = Number(issue.end.line) - 1
+            const endChar = Number(issue.end.character)
+
+            const doc = editorRef.current?.state.doc
+            if (!doc || !editorRef.current) return
+
+            // compute positions: map line/char to pos
+            const lineTexts = []
+            for (let i = 0; i <= endLine; i++) {
+              lineTexts.push(doc.textBetween(i === 0 ? 0 : doc.line(i).from, doc.line(i).to, "\n", "\n"))
+            }
+            // naive approach: iterate to compute offset from start
+            let pos = 0
+            for (let i = 0; i < startLine; i++) {
+              pos += doc.line(i).text.length + 1
+            }
+            pos += startChar
+
+            let endPos = 0
+            for (let i = 0; i < endLine; i++) {
+              endPos += doc.line(i).text.length + 1
+            }
+            endPos += endChar
+
+            editorRef.current.chain().focus().extendMarkRange('reviewIssue').run()
+            editorRef.current?.chain().focus().setReviewIssue({
+              id: issue.id || Math.random().toString(36).slice(2, 9),
+              message: issue.message || "",
+              suggestion: issue.suggestion || ""
+            }).run()
+          })
+        } catch (e) {
+          // ignore parse errors
+        }
+        break
       }
     }
   }
@@ -348,6 +452,16 @@ export const Chat = (props: ChatProps): JSX.Element => {
     })
   }, [])
 
+  const handleManualReview = useCallback(() => {
+    // Send the current editor text (full content) to the extension for manual review.
+    // The backend also supports reading the active editor if needed.
+    const text = editorRef.current?.getText() || ""
+    global.vscode.postMessage({
+      type: EVENT_NAME.twinnyManualReview,
+      data: { text }
+    })
+  }, [])
+
   useEffect(() => {
     global.vscode.postMessage({
       type: EVENT_NAME.twinnyHideBackButton
@@ -399,6 +513,7 @@ export const Chat = (props: ChatProps): JSX.Element => {
             return node.attrs.label
           }
         }),
+        ReviewIssue.configure({}),
         CustomImageExtension.configure({
           allowBase64: true,
         }),
@@ -652,6 +767,15 @@ export const Chat = (props: ChatProps): JSX.Element => {
               className={styles.tiptap}
               editor={editorRef.current}
             />
+            {/* Inline review tooltip */}
+            <ReviewTooltip
+              visible={tooltipVisible}
+              top={tooltipTop}
+              left={tooltipLeft}
+              message={tooltipMessage}
+              suggestion={tooltipSuggestion}
+              onClose={() => setTooltipVisible(false)}
+            />
             <div className={styles.chatButtons}>
               <VSCodeButton
                 appearance="icon"
@@ -661,15 +785,23 @@ export const Chat = (props: ChatProps): JSX.Element => {
               >
                 <span className="codicon codicon-device-camera" />
               </VSCodeButton>
-              <VSCodeButton
-                appearance="icon"
-                role="button"
-                onClick={handleSubmitForm}
-                title={t("send")}
-              >
-                <span className="codicon codicon-send"></span>
-              </VSCodeButton>
-            </div>
+            <VSCodeButton
+              appearance="icon"
+              role="button"
+              onClick={handleManualReview}
+              title={t("manual-review")}
+            >
+              <span className="codicon codicon-search"></span>
+            </VSCodeButton>
+            <VSCodeButton
+              appearance="icon"
+              role="button"
+              onClick={handleSubmitForm}
+              title={t("send")}
+            >
+              <span className="codicon codicon-send"></span>
+            </VSCodeButton>
+          </div>
           </div>
         </form>
         {!symmetryConnection && <ProviderSelect />}

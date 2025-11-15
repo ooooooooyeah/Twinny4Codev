@@ -20,6 +20,8 @@ export const EVENT_NAME = {
   twinnyGetWorkspaceContext: "twinny-workspace-context",
   twinnyGithhubReview: "twinny-githhub-review",
   twinnyGlobalContext: "twinny-global-context",
+  twinnyManualReview: "twinny-manual-review",
+  twinnyManualReviewResult: "twinny-manual-review-result",
   twinnyHideBackButton: "twinny-hide-back-button",
   twinnyListTemplates: "twinny-list-templates",
   twinnyManageTemplates: "twinny-manage-templates",

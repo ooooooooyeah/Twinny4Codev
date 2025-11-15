@@ -127,40 +127,41 @@ export class BaseProvider {
     vscode.window.onDidChangeActiveColorTheme(this.handleThemeChange)
     vscode.window.onDidChangeTextEditorSelection(this.handleTextSelection)
 
-    const eventHandlers = {
-      [EVENT_NAME.twinnyAcceptSolution]: this.acceptSolution,
-      [EVENT_NAME.twinnyChatMessage]: this.streamChatCompletion,
-      [EVENT_NAME.twinnyClickSuggestion]: this.clickSuggestion,
-      [EVENT_NAME.twinnyEmbedDocuments]: this.embedDocuments,
-      [EVENT_NAME.twinnyFetchOllamaModels]: this.fetchOllamaModels,
-      [EVENT_NAME.twinnyGetConfigValue]: this.getConfigurationValue,
-      [EVENT_NAME.twinnyGetGitChanges]: this.getGitCommitMessage,
-      [EVENT_NAME.twinnyGetWorkspaceContext]: this.getTwinnyWorkspaceContext,
-      [EVENT_NAME.twinnyGlobalContext]: this.getGlobalContext,
-      [EVENT_NAME.twinnyHideBackButton]: this.twinnyHideBackButton,
-      [EVENT_NAME.twinnyListTemplates]: this.listTemplates,
-      [EVENT_NAME.twinnyNewDocument]: this.createNewUntitledDocument,
-      [EVENT_NAME.twinnyNotification]: this.sendNotification,
-      [EVENT_NAME.twinnyOpenDiff]: this.openDiff,
-      [EVENT_NAME.twinnySendLanguage]: this.getCurrentLanguage,
-      [EVENT_NAME.twinnySendTheme]: this.getTheme,
-      [EVENT_NAME.twinnySessionContext]: this.getSessionContext,
-      [EVENT_NAME.twinnySetConfigValue]: this.setConfigurationValue,
-      [EVENT_NAME.twinnySetGlobalContext]: this.setGlobalContext,
-      [EVENT_NAME.twinnySetTab]: this.setTab,
-      [EVENT_NAME.twinnySetWorkspaceContext]: this.setWorkspaceContext,
-      [EVENT_NAME.twinnyTextSelection]: this.getSelectedText,
-      [EVENT_NAME.twinnyFileListRequest]: this.fileListRequest,
-      [EVENT_NAME.twinnyNewConversation]: this.twinnyNewConversation,
-      [EVENT_NAME.twinnyEditDefaultTemplates]: this.editDefaultTemplates,
-      [EVENT_NAME.twinntGetLocale]: this.sendLocaleToWebView,
-      [EVENT_NAME.twinnyGetModels]: this.sendModelsToWebView,
-      [EVENT_NAME.twinnyStopGeneration]: this.destroyStream,
-      [EVENT_NAME.twinnyGetContextItems]: this.getContextItems,
-      [EVENT_NAME.twinnyRemoveContextItem]: this.removeContextItem,
-      [EVENT_NAME.twinnySidebarReady]: this._sidebarReadyHandler,
-      [TWINNY_COMMAND_NAME.settings]: this.openSettings
-    }
+      const eventHandlers = {
+        [EVENT_NAME.twinnyAcceptSolution]: this.acceptSolution,
+        [EVENT_NAME.twinnyChatMessage]: this.streamChatCompletion,
+        [EVENT_NAME.twinnyClickSuggestion]: this.clickSuggestion,
+        [EVENT_NAME.twinnyEmbedDocuments]: this.embedDocuments,
+        [EVENT_NAME.twinnyFetchOllamaModels]: this.fetchOllamaModels,
+        [EVENT_NAME.twinnyGetConfigValue]: this.getConfigurationValue,
+        [EVENT_NAME.twinnyGetGitChanges]: this.getGitCommitMessage,
+        [EVENT_NAME.twinnyGetWorkspaceContext]: this.getTwinnyWorkspaceContext,
+        [EVENT_NAME.twinnyGlobalContext]: this.getGlobalContext,
+        [EVENT_NAME.twinnyHideBackButton]: this.twinnyHideBackButton,
+        [EVENT_NAME.twinnyListTemplates]: this.listTemplates,
+        [EVENT_NAME.twinnyNewDocument]: this.createNewUntitledDocument,
+        [EVENT_NAME.twinnyNotification]: this.sendNotification,
+        [EVENT_NAME.twinnyOpenDiff]: this.openDiff,
+        [EVENT_NAME.twinnySendLanguage]: this.getCurrentLanguage,
+        [EVENT_NAME.twinnySendTheme]: this.getTheme,
+        [EVENT_NAME.twinnySessionContext]: this.getSessionContext,
+        [EVENT_NAME.twinnySetConfigValue]: this.setConfigurationValue,
+        [EVENT_NAME.twinnySetGlobalContext]: this.setGlobalContext,
+        [EVENT_NAME.twinnySetTab]: this.setTab,
+        [EVENT_NAME.twinnySetWorkspaceContext]: this.setWorkspaceContext,
+        [EVENT_NAME.twinnyTextSelection]: this.getSelectedText,
+        [EVENT_NAME.twinnyFileListRequest]: this.fileListRequest,
+        [EVENT_NAME.twinnyNewConversation]: this.twinnyNewConversation,
+        [EVENT_NAME.twinnyEditDefaultTemplates]: this.editDefaultTemplates,
+        [EVENT_NAME.twinntGetLocale]: this.sendLocaleToWebView,
+        [EVENT_NAME.twinnyGetModels]: this.sendModelsToWebView,
+        [EVENT_NAME.twinnyStopGeneration]: this.destroyStream,
+        [EVENT_NAME.twinnyGetContextItems]: this.getContextItems,
+        [EVENT_NAME.twinnyRemoveContextItem]: this.removeContextItem,
+        [EVENT_NAME.twinnySidebarReady]: this._sidebarReadyHandler,
+        [EVENT_NAME.twinnyManualReview]: this.handleManualReview,
+        [TWINNY_COMMAND_NAME.settings]: this.openSettings
+      }
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
     this.webView?.onDidReceiveMessage((message: any) => {
       const eventHandler = eventHandlers[message.type as string]
@@ -317,6 +318,71 @@ export class BaseProvider {
     this.webView?.postMessage({
       type: EVENT_NAME.twinnyNewConversation
     } as ServerMessage<string>)
+  }
+
+  private handleManualReview = async (message: any) => {
+    // message.data may contain { text?: string, filePath?: string }
+    try {
+      let textToReview: string | null = null
+      if (message?.data?.text) {
+        textToReview = message.data.text as string
+      } else if (message?.data?.filePath) {
+        // try to read file from workspace path
+        const workspaceFolders = workspace.workspaceFolders
+        if (workspaceFolders && workspaceFolders.length > 0) {
+          const fp = require("path").join(workspaceFolders[0].uri.fsPath, message.data.filePath)
+          textToReview = await this.readFileContent(fp, 10 * 1024 * 1024)
+        }
+      } else {
+        // fallback: read active editor
+        const editor = window.activeTextEditor
+        if (editor) {
+          textToReview = editor.document.getText()
+        }
+      }
+
+      if (!textToReview) {
+        this.webView?.postMessage({
+          type: EVENT_NAME.twinnyManualReviewResult,
+          data: { error: "No text available for review" }
+        })
+        return
+      }
+
+      // Build a prompt asking the model to return structured JSON with issues including line/char and offset
+      const prompt = `You are a code reviewer. Analyze the following full file for semantic and logical issues. Return a JSON object with a single key "issues" whose value is an array of objects with these fields:
+- id: unique id string
+- message: short description
+- suggestion: suggested fix (string)
+- start: { line: <1-based>, character: <0-based>, offset: <0-based char offset> }
+- end: { line: <1-based>, character: <0-based>, offset: <0-based char offset> }
+Only output valid JSON and nothing else.
+
+File content:
+\`\`\`
+${textToReview}
+\`\`\`
+`
+
+      // Prefer using chat service if available to call model
+      let reviewResult: string | undefined
+      if (this.chat && typeof this.chat.generateSimpleCompletion === "function") {
+        reviewResult = await this.chat.generateSimpleCompletion(prompt)
+      } else if (this.reviewService && typeof (this.reviewService as any).streamCodeReview === "function") {
+        // fallback: use reviewService to stream (non-streaming simple wrapper)
+        reviewResult = await this.reviewService?.streamCodeReview?.([{ role: "user", content: prompt } as any]).catch(() => undefined)
+      }
+
+      this.webView?.postMessage({
+        type: EVENT_NAME.twinnyManualReviewResult,
+        data: { raw: reviewResult || "" }
+      })
+    } catch (err) {
+      this.webView?.postMessage({
+        type: EVENT_NAME.twinnyManualReviewResult,
+        data: { error: err instanceof Error ? err.message : String(err) }
+      })
+    }
   }
 
   private openSettings = () => {

@@ -1,0 +1,89 @@
+.tooltip {
+  position: absolute;
+  z-index: 9999;
+  min-width: 260px;
+  max-width: 420px;
+  background: var(--vscode-editor-hoverWidget-background, #252526);
+  color: var(--vscode-editor-foreground, #ddd);
+  border: 1px solid rgba(0,0,0,0.6);
+  box-shadow: 0 6px 18px rgba(0,0,0,0.5);
+  padding: 10px;
+  border-radius: 6px;
+  font-size: 12px;
+  line-height: 1.4;
+  pointer-events: auto;
+}
+
+.tooltip .header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  margin-bottom: 6px;
+}
+
+.tooltip .header strong {
+  font-size: 13px;
+}
+
+.tooltip .close {
+  background: transparent;
+  border: none;
+  color: inherit;
+  font-size: 14px;
+  cursor: pointer;
+  padding: 2px 6px;
+  line-height: 1;
+}
+
+.tooltip .content {
+  max-height: 320px;
+  overflow: auto;
+}
+
+.tooltip .message {
+  margin-bottom: 8px;
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+
+.tooltip .suggestionTitle {
+  font-weight: 600;
+  margin-top: 6px;
+  margin-bottom: 4px;
+}
+
+.tooltip .suggestion {
+  background: rgba(0,0,0,0.06);
+  padding: 8px;
+  border-radius: 4px;
+  font-family: monospace;
+  font-size: 12px;
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+
+/* Red wavy underline for review marks */
+.twinny-review-issue {
+  background-color: transparent;
+  box-shadow: none;
+  position: relative;
+  cursor: pointer;
+}
+
+/* Use text-decoration with SVG-like wavy underline fallback */
+.twinny-review-issue {
+  text-decoration-line: underline;
+  text-decoration-style: wavy;
+  text-decoration-color: rgba(220, 38, 38, 0.9);
+  -webkit-text-decoration-color: rgba(220, 38, 38, 0.9);
+}
+
+/* Slight hover effect to indicate interactivity */
+.twinny-review-issue:hover {
+  background: rgba(220, 38, 38, 0.03);
+}
+
+/* Ensure inline elements don't break layout */
+.twinny-review-issue > .tiptap-ignore {
+  display: inline;
+}
